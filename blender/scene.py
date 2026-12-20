@@ -486,14 +486,14 @@ def build_journey():
     for i in range(len(WORDS)):
         arrive = STARTS[i]
         leave = STARTS[i + 1] - 12 if i + 1 < len(WORDS) else PULL[0]
-        c0, a0 = view(i, -9, 13.5)
-        c1, a1 = view(i, 7, 11.0)
+        c0, a0 = view(i, -9, 21.0)
+        c1, a1 = view(i, 7, 17.5)
         ck += [(arrive, c0), (leave, c1)]
         ak += [(arrive, a0), (leave, a1)]
-    ck.insert(0, (0, view(0, -20, 17)[0]))
-    ak.insert(0, (0, view(0, -20, 17)[1]))
-    fin_cam = (cx, cy - 46, cz + 9)
-    ck += [(PULL[1], fin_cam), (TOTAL, (cx, cy - 43, cz + 8.3))]
+    ck.insert(0, (0, view(0, -20, 26)[0]))
+    ak.insert(0, (0, view(0, -20, 26)[1]))
+    fin_cam = (cx, cy - 56, cz + 10)
+    ck += [(PULL[1], fin_cam), (TOTAL, (cx, cy - 52, cz + 9.3))]
     ak += [(PULL[1], (fin_pos[0], fin_pos[1], fin_pos[2] - 0.3)), (TOTAL, (fin_pos[0], fin_pos[1], fin_pos[2] - 0.3))]
     anim(cam, "location", ck, "SINE", "EASE_IN_OUT")
     anim(aim, "location", ak, "SINE", "EASE_IN_OUT")
