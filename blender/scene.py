@@ -23,7 +23,7 @@ SAMPLES = int(arg("--samples", "40"))
 SCALE = int(arg("--scale", "100"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(ROOT, "..", "fonts")
-TOTAL = {"title": 140, "flower": 190, "journey": 315}[SHOT]
+TOTAL = {"title": 140, "flower": 190, "journey": 315, "nsr": 600}[SHOT]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -528,7 +528,178 @@ def build_journey():
         lo.location = (p[0] - math.sin(a) * 3, p[1] + math.cos(a) * 3, p[2] + 2.5)
 
 
-{"title": build_title, "flower": build_flower, "journey": build_journey}[SHOT]()
+
+# ---------- shot: nsr ("Né sans rien", 20 s, camera follows the voice) ----------
+def build_nsr():
+    import random
+    rnd = random.Random(7)
+    sc.render.use_motion_blur = True
+    sc.render.motion_blur_shutter = 0.5
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.0015, 0.0016, 0.0022, 1)
+    fs = bpy.data.fonts.load(os.path.join(FONTS, "DMSerifDisplay-Italic.ttf")) if os.path.exists(os.path.join(FONTS, "DMSerifDisplay-Italic.ttf")) else None
+    fk = bpy.data.fonts.load(os.path.join(FONTS, "Syncopate-Bold.ttf")) if os.path.exists(os.path.join(FONTS, "Syncopate-Bold.ttf")) else None
+    m_gold, _ = principled("gold", **{"Base Color": (1.0, 0.78, 0.48, 1), "Metallic": 1.0, "Roughness": 0.22})
+    m_silver, _ = principled("silver", **{"Base Color": (0.93, 0.93, 0.96, 1), "Metallic": 1.0, "Roughness": 0.2})
+    m_ash, _ = principled("ash", **{"Base Color": (0.35, 0.35, 0.37, 1), "Metallic": 0.6, "Roughness": 0.45})
+    m_line = emission("line", (1.0, 0.72, 0.4), 12)
+    R90 = math.radians(90)
+    H = 0.001
+
+    def char(c, fnt, size, mat):
+        cu = bpy.data.curves.new(c, "FONT")
+        cu.body = c
+        if fnt:
+            cu.font = fnt
+        cu.size = size
+        cu.extrude = size * 0.075
+        cu.bevel_depth = size * 0.008
+        cu.bevel_resolution = 3
+        cu.align_x = "CENTER"
+        cu.align_y = "CENTER"
+        ob = link(bpy.data.objects.new("ch_" + c, cu))
+        ob.data.materials.append(mat)
+        return ob
+
+    def word(text, pos, yaw, start, size, mat, mode="fly", fall=None, fnt=None, step=2, underline=False):
+        root = link(bpy.data.objects.new("W_" + text, None))
+        root.location = pos
+        root.rotation_euler = (0, 0, math.radians(yaw))
+        letters = [char(c, fnt or fs, size, mat) for c in text]
+        bpy.context.view_layer.update()
+        widths = [max(o.dimensions.x, size * 0.3) for o in letters]
+        gap = size * 0.06
+        total = sum(widths) + gap * (len(widths) - 1)
+        x = -total / 2
+        for k, (o, w) in enumerate(zip(letters, widths)):
+            cx = x + w / 2
+            x += w + gap
+            o.parent = root
+            f0 = start + k * step
+            home = (cx, 0, 0)
+            if mode == "slam":      # heavy letters dropping from above
+                anim(o, "location", [(0, (cx, 0, size * 4)), (f0, (cx, 0, size * 4)), (f0 + 9, home)], "BOUNCE", "EASE_OUT")
+                anim(o, "rotation_euler", [(0, (R90, 0, 0))], "CONSTANT")
+            elif mode == "rise":    # built up from below, brick by brick
+                anim(o, "location", [(0, (cx, 0, -size * 3)), (f0, (cx, 0, -size * 3)), (f0 + 12, home)], "BACK", "EASE_OUT")
+                anim(o, "rotation_euler", [(f0, (R90, 0, math.radians(90))), (f0 + 12, (R90, 0, 0))], "EXPO", "EASE_OUT")
+            else:                   # fly out of depth and tilt into place
+                anim(o, "location", [(0, (cx, 4.0, -2.8)), (f0, (cx, 4.0, -2.8)), (f0 + 14, home)])
+                anim(o, "rotation_euler", [(f0, (R90 + math.radians(85), 0, math.radians(-20))), (f0 + 14, (R90, 0, 0))])
+            anim(o, "scale", [(0, (H, H, H)), (f0 - 1, (H, H, H)), (f0, (1, 1, 1))], "CONSTANT", "AUTO")
+            if fall is not None:    # the word crumbles into the void
+                g = fall + rnd.randint(0, 8)
+                dx, dz = rnd.uniform(-1.5, 1.5), -size * rnd.uniform(5, 8)
+                o.keyframe_insert("location", frame=g)
+                o.keyframe_insert("rotation_euler", frame=g)
+                o.location = (cx + dx, rnd.uniform(-1, 2), dz)
+                o.rotation_euler = (R90 + rnd.uniform(-2, 2), rnd.uniform(-1.5, 1.5), rnd.uniform(-1, 1))
+                o.keyframe_insert("location", frame=g + 22)
+                o.keyframe_insert("rotation_euler", frame=g + 22)
+                for fc in o.animation_data.action.fcurves:
+                    for kp in fc.keyframe_points:
+                        if kp.co[0] == g + 22:
+                            kp.interpolation = "QUAD"
+                            kp.easing = "EASE_IN"
+                    for kp in fc.keyframe_points:
+                        if kp.co[0] == g:
+                            kp.interpolation = "QUAD"
+                            kp.easing = "EASE_IN"
+        if underline:
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            ln = bpy.context.active_object
+            ln.parent = root
+            ln.location = (0, 0, -size * 0.62)
+            ln.data.materials.append(m_line)
+            end = start + len(text) * step + 10
+            anim(ln, "scale", [(0, (H, 0.03, 0.03)), (end, (H, 0.03, 0.03)), (end + 16, (total, 0.03, 0.03))])
+        return root, total
+
+    # words (local frames, 30 fps; synced to the voice clips placed in Remotion)
+    P = {"empire": (0, 0, 0), "constr": (17, 5, 1.0), "herit": (31, -1, 2.0), "entre": (45, 7, 0.5),
+         "reseau": (58, 1, 2.5), "zero": (78, 12, 1.0), "final": (110, 12, 1.0)}
+    Y = {"empire": 0, "constr": 25, "herit": -18, "entre": 22, "reseau": -10, "zero": 0, "final": 0}
+    word("EMPIRE", P["empire"], Y["empire"], 44, 2.8, m_gold, "slam", step=3)
+    word("CONSTRUIRE", P["constr"], Y["constr"], 112, 2.2, m_silver, "rise", step=2, underline=True)
+    word("HÉRITAGE", P["herit"], Y["herit"], 154, 2.0, m_ash, "fly", fall=184, step=1)
+    word("ENTREPRISE", P["entre"], Y["entre"], 196, 1.8, m_ash, "fly", fall=228, step=1)
+    word("RÉSEAU", P["reseau"], Y["reseau"], 252, 2.0, m_ash, "fly", fall=276, step=1)
+    word("0", P["zero"], Y["zero"], 300, 12.0, m_gold, "slam")
+    fx, fy, fz = P["final"]
+    word("NÉ POUR", (fx, fy, fz + 2.3), 0, 488, 1.1, m_silver, "fly", step=2)
+    word("CONSTRUIRE", (fx, fy, fz), 0, 518, 2.6, m_gold, "rise", step=2, underline=True)
+    word("COMMENCE AUJOURD'HUI", (fx, fy, fz - 2.6), 0, 560, 0.55, m_silver, "fly", fnt=fk, step=1)
+
+    aim = link(bpy.data.objects.new("Aim", None))
+    cam = camera(40)
+    tr = cam.constraints.new("TRACK_TO")
+    tr.target = aim
+    tr.track_axis = "TRACK_NEGATIVE_Z"
+    tr.up_axis = "UP_Y"
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_object = aim
+    cam.data.dof.aperture_fstop = 3.2
+
+    def view(k, orbit, dist, dz=1.1, az=0.15):
+        px, py, pz = P[k]
+        a = math.radians(Y[k] + orbit)
+        return (px + math.sin(a) * dist, py - math.cos(a) * dist, pz + dz), (px, py, pz + az)
+
+    zx, zy, zz = P["zero"]
+    shots = [  # (frame, key, orbit, dist)
+        (0, "empire", -30, 34), (40, "empire", -14, 24), (95, "empire", 6, 21),
+        (116, "constr", -10, 23), (148, "constr", 6, 20),
+        (160, "herit", -8, 19), (190, "herit", 6, 17),
+        (202, "entre", -8, 21), (236, "entre", 6, 19),
+        (258, "reseau", -8, 15), (284, "reseau", 6, 13),
+        (306, "zero", -6, 46), (380, "zero", 0, 30),
+    ]
+    ck = [(f, view(k, o, d)[0]) for f, k, o, d in shots]
+    ak = [(f, view(k, o, d)[1]) for f, k, o, d in shots]
+    # fly through the hole of the zero (counter centre is roughly the glyph centre)
+    ck += [(406, (zx, zy - 3, zz + 0.2)), (414, (zx, zy + 8, zz + 0.2))]
+    ak += [(406, (zx, zy + 10, zz + 0.2)), (414, (zx, zy + 20, zz + 0.2))]
+    # hard cut hidden by the white flash: emerge in front of the final words
+    ck += [(415, (fx, fy - 40, fz + 2.0)), (480, (fx, fy - 30, fz + 1.2)), (600, (fx, fy - 24, fz + 0.6))]
+    ak += [(415, (fx, fy, fz)), (480, (fx, fy, fz)), (600, (fx, fy, fz - 0.2))]
+    anim(cam, "location", ck, "SINE", "EASE_IN_OUT")
+    anim(aim, "location", ak, "SINE", "EASE_IN_OUT")
+    for fc in cam.animation_data.action.fcurves:   # the cut must be instant
+        for kp in fc.keyframe_points:
+            if kp.co[0] == 414:
+                kp.interpolation = "CONSTANT"
+    for fc in aim.animation_data.action.fcurves:
+        for kp in fc.keyframe_points:
+            if kp.co[0] == 414:
+                kp.interpolation = "CONSTANT"
+
+    for name, loc, size, energy, col in (("Key", (3, 3, 1), 5, 900, (1, 0.96, 0.9)), ("Fill", (-4, -1, 0), 6, 300, (0.6, 0.7, 1.0))):
+        ld = bpy.data.lights.new(name, "AREA")
+        ld.size = size
+        ld.energy = energy
+        ld.color = col
+        lo = link(bpy.data.objects.new(name, ld))
+        lo.parent = cam
+        lo.location = loc
+    for z, st, col in ((8, 4.0, (1, 0.95, 0.88)), (-8, 1.2, (0.6, 0.7, 1.0))):
+        bpy.ops.mesh.primitive_plane_add(size=1)
+        pl = bpy.context.active_object
+        pl.parent = cam
+        pl.location = (0, z, 4)
+        pl.scale = (40, 8, 1)
+        pl.rotation_euler = (math.radians(90 if z > 0 else -90), 0, 0)
+        pl.data.materials.append(emission("soft", col, st))
+        pl.visible_camera = False
+    for k, p in P.items():
+        ld = bpy.data.lights.new("rim" + k, "POINT")
+        ld.energy = 4000 if k in ("zero", "final") else 1500
+        ld.color = (1.0, 0.62, 0.32)
+        ld.shadow_soft_size = 1.5
+        a = math.radians(Y[k])
+        lo = link(bpy.data.objects.new("rim" + k, ld))
+        lo.location = (p[0] - math.sin(a) * 3, p[1] + math.cos(a) * 3, p[2] + 2.5)
+
+
+{"title": build_title, "flower": build_flower, "journey": build_journey, "nsr": build_nsr}[SHOT]()
 
 sc.render.image_settings.file_format = "PNG"
 sc.render.image_settings.color_mode = "RGBA" if SHOT == "title" else "RGB"
