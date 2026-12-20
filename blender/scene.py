@@ -23,7 +23,7 @@ SAMPLES = int(arg("--samples", "40"))
 SCALE = int(arg("--scale", "100"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(ROOT, "..", "fonts")
-TOTAL = {"title": 172, "flower": 190}[SHOT]
+TOTAL = {"title": 140, "flower": 190}[SHOT]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -174,34 +174,35 @@ def build_title():
     R90 = math.radians(90)
 
     # WHAT rises from below the frame, tilting up into place.
-    anim(what, "location", [(0, (0, 0, -7.5)), (12, (0, 0, -7.5)), (38, (0, 0, 0))])
-    anim(what, "rotation_euler", [(12, (R90 + math.radians(70), 0, 0)), (38, (R90, 0, 0))])
-    anim(what, "location", [(44, (0, 0, 0)), (60, (what_x, 0, 0)), (72, (what_x, 0, 0)), (90, (what_x, 0, up_z))])
+    anim(what, "location", [(0, (0, 0, -7.5)), (2, (0, 0, -7.5)), (20, (0, 0, 0))])
+    anim(what, "rotation_euler", [(2, (R90 + math.radians(70), 0, 0)), (20, (R90, 0, 0))])
+    anim(what, "location", [(22, (0, 0, 0)), (32, (what_x, 0, 0)), (36, (what_x, 0, 0)), (48, (what_x, 0, up_z))])
     # IS sweeps in from the right with a depth swing.
-    anim(is_, "location", [(0, (16, 3, 0)), (44, (16, 3, 0)), (60, (is_x, 0, 0)), (72, (is_x, 0, 0)), (90, (is_x, 0, up_z))])
-    anim(is_, "rotation_euler", [(44, (R90, 0, math.radians(-55))), (60, (R90, 0, 0))])
+    anim(is_, "location", [(0, (16, 3, 0)), (22, (16, 3, 0)), (32, (is_x, 0, 0)), (36, (is_x, 0, 0)), (48, (is_x, 0, up_z))])
+    anim(is_, "rotation_euler", [(22, (R90, 0, math.radians(-55))), (32, (R90, 0, 0))])
     # LIFE arrives from the right, from closer to camera, and lands with weight.
-    anim(life, "location", [(0, (20, -4, low_z)), (72, (20, -4, low_z)), (90, (life_x, 0, low_z))])
-    anim(life, "rotation_euler", [(72, (R90, 0, math.radians(-60))), (90, (R90, 0, 0))])
-    anim(life, "scale", [(89, (1, 1, 1)), (91, (1.06, 1.06, 0.94)), (100, (1, 1, 1))], "BACK", "EASE_OUT")
+    # starts behind the camera, passes huge through the foreground, slams back into place
+    anim(life, "location", [(0, (life_x * 0.3, -19, low_z - 0.4)), (36, (life_x * 0.3, -19, low_z - 0.4)), (48, (life_x, 0, low_z))])
+    anim(life, "rotation_euler", [(36, (R90 + math.radians(18), 0, math.radians(8))), (48, (R90, 0, 0))])
+    anim(life, "scale", [(47, (1, 1, 1)), (49, (1.07, 1.07, 0.92)), (57, (1, 1, 1))], "BACK", "EASE_OUT")
     # "?" drops in last, with a bounce.
-    anim(q, "location", [(0, (q_x, 0, 9)), (92, (q_x, 0, 9)), (106, (q_x, 0, low_z))], "BOUNCE", "EASE_OUT")
+    anim(q, "location", [(0, (q_x, 0, 9)), (50, (q_x, 0, 9)), (60, (q_x, 0, low_z))], "BOUNCE", "EASE_OUT")
 
     cam = camera(50)
     cam.rotation_euler = (R90, 0, 0)
-    anim(cam, "location", [(0, (0, -17.5, 0.3)), (171, (0, -14.8, 0.1))], "SINE", "EASE_IN_OUT")
-    anim(cam, "rotation_euler", [(0, (R90, 0, math.radians(-1.2))), (171, (R90, 0, math.radians(1.2)))], "SINE", "EASE_IN_OUT")
+    anim(cam, "location", [(0, (0, -17.5, 0.3)), (139, (0, -14.8, 0.1))], "SINE", "EASE_IN_OUT")
+    anim(cam, "rotation_euler", [(0, (R90, 0, math.radians(-1.2))), (139, (R90, 0, math.radians(1.2)))], "SINE", "EASE_IN_OUT")
     # impact shake when LIFE lands
     shake = link(bpy.data.objects.new("Shake", None))
     cam.parent = shake
-    anim(shake, "location", [(88, (0, 0, 0)), (90, (0.09, 0, -0.05)), (92, (-0.06, 0, 0.04)), (95, (0.03, 0, -0.02)), (99, (0, 0, 0))], "SINE", "EASE_OUT")
+    anim(shake, "location", [(46, (0, 0, 0)), (48, (0, 0.35, -0.06)), (50, (0.08, -0.1, 0.05)), (53, (-0.04, 0.03, -0.02)), (57, (0, 0, 0))], "SINE", "EASE_OUT")
 
     # lights: key from above, warm/cool rims, a glint strip that sweeps across the letters
     area("Key", (0, -9, 7), 6, 1400, (1, 0.97, 0.92))
     area("RimL", (-10, 4, 2), 4, 900, (0.75, 0.85, 1.0))
     area("RimR", (10, 4, 1), 4, 900, (1.0, 0.75, 0.5))
     glint = area("Glint", (-12, -7, 0.5), 0.35, 2600, (1, 0.95, 0.85), (0, 0, 0.5), size_y=12)
-    anim(glint, "location", [(0, (-12, -7, 0.5)), (100, (-12, -7, 0.5)), (160, (12, -7, 0.5))], "SINE", "EASE_IN_OUT")
+    anim(glint, "location", [(0, (-12, -7, 0.5)), (62, (-12, -7, 0.5)), (118, (12, -7, 0.5))], "SINE", "EASE_IN_OUT")
     # softboxes seen only in reflections (give the metal its gradients)
     for z, s, c, y in ((9, 5.0, (1, 0.96, 0.9), -9), (-9, 2.0, (0.6, 0.7, 1.0), -9), (0, 1.6, (1, 0.85, 0.65), -30)):
         bpy.ops.mesh.primitive_plane_add(size=1, location=(0, y, z))
@@ -321,8 +322,9 @@ def build_flower():
     warm = emission("warm", (1.0, 0.62, 0.32), 9)
     cool = emission("cool", (0.55, 0.7, 1.0), 6)
     speck.data.materials.append(warm)
-    speck.location = (0, 50, 0)
-    for i in range(70):
+    speck.location = (0, 500, 0)
+    speck.hide_render = True
+    for i in range(0):
         sp = link(bpy.data.objects.new(f"speck{i}", speck.data.copy() if i % 4 == 0 else speck.data))
         if i % 4 == 0:
             sp.data.materials[0] = cool
