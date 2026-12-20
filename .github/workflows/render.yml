@@ -6,6 +6,8 @@ on:
       scale: { description: "Resolution %", default: "100" }
       title_frames: { description: "Test mode: title frames (comma list). Empty = full render", default: "" }
       flower_frames: { description: "Test mode: flower frames (comma list)", default: "" }
+      shots: { description: "JSON list of shots", default: '["title","flower"]' }
+      test_frames: { description: "Test mode for other shots", default: "" }
 
 permissions:
   contents: read
@@ -17,13 +19,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shot: [title, flower]
-        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shot: ${{ fromJSON(inputs.shots) }}
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - name: Decide
         run: |
-          FR="${{ matrix.shot == 'title' && inputs.title_frames || inputs.flower_frames }}"
-          TEST="${{ inputs.title_frames }}${{ inputs.flower_frames }}"
+          FR="${{ matrix.shot == 'title' && inputs.title_frames || (matrix.shot == 'flower' && inputs.flower_frames || inputs.test_frames) }}"
+          TEST="${{ inputs.title_frames }}${{ inputs.flower_frames }}${{ inputs.test_frames }}"
           if [ -n "$TEST" ] && { [ "${{ matrix.chunk }}" != "0" ] || [ -z "$FR" ]; }; then echo "RUN=0" >> $GITHUB_ENV; else echo "RUN=1" >> $GITHUB_ENV; fi
           echo "FRAMES=$FR" >> $GITHUB_ENV
       - uses: actions/checkout@v4
@@ -54,7 +56,7 @@ jobs:
         if: env.RUN == '1'
         run: |
           ./bl/blender -b -noaudio --python blender/scene.py -- \
-            --shot ${{ matrix.shot }} --chunk ${{ matrix.chunk }} --chunks 12 \
+            --shot ${{ matrix.shot }} --chunk ${{ matrix.chunk }} --chunks 20 \
             --samples ${{ inputs.samples }} --scale ${{ inputs.scale }} --frames "$FRAMES" --out out 2>&1 | grep -vE "^(Fra:|Sample|Rendered)" | tail -40
           ls out/${{ matrix.shot }} | head
       - uses: actions/upload-artifact@v4

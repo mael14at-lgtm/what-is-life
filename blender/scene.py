@@ -23,7 +23,7 @@ SAMPLES = int(arg("--samples", "40"))
 SCALE = int(arg("--scale", "100"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(ROOT, "..", "fonts")
-TOTAL = {"title": 140, "flower": 190}[SHOT]
+TOTAL = {"title": 140, "flower": 190, "journey": 315}[SHOT]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -377,7 +377,158 @@ def build_flower():
     anim(cam, "location", keys, "LINEAR", "AUTO")
 
 
-build_title() if SHOT == "title" else build_flower()
+# ---------- shot: journey (camera flies from word to word) ----------
+WORDS = ["RESPIRER", "GRANDIR", "AIMER", "CRÉER", "DEVENIR"]
+STARTS = [8, 48, 88, 128, 168]   # local frame where each word starts assembling
+POS = [(0, 0, 0), (13, 7, 2.5), (24, -3, 5.5), (37, 8, 1.5), (48, 1, 6.5)]
+YAW = [0, 28, -22, 32, -12]
+FINAL = "ÉCLORE"
+PULL = (200, 228)                # camera pull-back
+FINAL_AT = 226                   # ÉCLORE starts assembling
+
+
+def build_journey():
+    sc.render.use_motion_blur = True
+    sc.render.motion_blur_shutter = 0.5
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.0015, 0.0018, 0.003, 1)
+    fp = os.path.join(FONTS, "DMSerifDisplay-Italic.ttf")
+    f_serif = bpy.data.fonts.load(fp) if os.path.exists(fp) else None
+    fp2 = os.path.join(FONTS, "Syncopate-Bold.ttf")
+    f_sans = bpy.data.fonts.load(fp2) if os.path.exists(fp2) else None
+    m_silver, _ = principled("silver", **{"Base Color": (0.93, 0.93, 0.96, 1), "Metallic": 1.0, "Roughness": 0.2})
+    m_gold, _ = principled("gold", **{"Base Color": (1.0, 0.78, 0.48, 1), "Metallic": 1.0, "Roughness": 0.22})
+    m_line = emission("line", (1.0, 0.72, 0.4), 12)
+    m_label = emission("label", (0.75, 0.75, 0.8), 2.5)
+    R90 = math.radians(90)
+
+    def char(c, fnt, size, mat, extrude=0.18):
+        cu = bpy.data.curves.new(c, "FONT")
+        cu.body = c
+        if fnt:
+            cu.font = fnt
+        cu.size = size
+        cu.extrude = extrude
+        cu.bevel_depth = 0.02
+        cu.bevel_resolution = 3
+        cu.align_x = "CENTER"
+        cu.align_y = "CENTER"
+        ob = link(bpy.data.objects.new("ch_" + c, cu))
+        ob.data.materials.append(mat)
+        return ob
+
+    def word(text, pos, yaw, start, size, mat, index=None):
+        root = link(bpy.data.objects.new("W_" + text, None))
+        root.location = pos
+        root.rotation_euler = (0, 0, math.radians(yaw))
+        letters = [char(c, f_serif, size, mat) for c in text]
+        bpy.context.view_layer.update()
+        widths = [o.dimensions.x for o in letters]
+        gap = size * 0.06
+        total = sum(widths) + gap * (len(widths) - 1)
+        x = -total / 2
+        for k, (o, w) in enumerate(zip(letters, widths)):
+            cx = x + w / 2
+            x += w + gap
+            o.parent = root
+            f0 = start + k * 2
+            # each letter flies up out of depth and tilts into place
+            anim(o, "location", [(0, (cx, 4.0, -2.8)), (f0, (cx, 4.0, -2.8)), (f0 + 14, (cx, 0, 0))])
+            anim(o, "rotation_euler", [(f0, (R90 + math.radians(85), 0, math.radians(-20))), (f0 + 14, (R90, 0, 0))])
+            anim(o, "scale", [(0, (0.001, 0.001, 0.001)), (f0 - 1, (0.001, 0.001, 0.001)), (f0, (1, 1, 1))], "CONSTANT", "AUTO")
+        # gold underline drawing itself
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        ln = bpy.context.active_object
+        ln.parent = root
+        ln.location = (0, 0, -size * 0.62)
+        ln.data.materials.append(m_line)
+        end = start + len(text) * 2 + 10
+        anim(ln, "scale", [(0, (0.0001, 0.03, 0.03)), (end, (0.0001, 0.03, 0.03)), (end + 16, (total, 0.03, 0.03))])
+        if index is not None and f_sans:
+            cu = bpy.data.curves.new("idx", "FONT")
+            cu.body = f"0{index + 1} / 05"
+            cu.font = f_sans
+            cu.size = size * 0.16
+            cu.space_character = 1.3
+            cu.align_x = "LEFT"
+            lb = link(bpy.data.objects.new("idx", cu))
+            lb.data.materials.append(m_label)
+            lb.parent = root
+            anim(lb, "location", [(0, (-total / 2, 0, size * 0.62 - 1.5)), (start + 4, (-total / 2, 0, size * 0.62 - 1.5)), (start + 16, (-total / 2, 0, size * 0.62))])
+            lb.rotation_euler = (R90, 0, 0)
+            anim(lb, "scale", [(0, (0.001, 0.001, 0.001)), (start + 3, (0.001, 0.001, 0.001)), (start + 4, (1, 1, 1))], "CONSTANT", "AUTO")
+        return root, total
+
+    for i, t in enumerate(WORDS):
+        word(t, POS[i], YAW[i], STARTS[i], 2.4, m_silver, i)
+    cx = sum(p[0] for p in POS) / len(POS)
+    cy = sum(p[1] for p in POS) / len(POS)
+    cz = sum(p[2] for p in POS) / len(POS)
+    fin_pos = (cx, cy - 20, cz + 1.0)
+    word(FINAL, fin_pos, 0, FINAL_AT, 3.6, m_gold)
+
+    # camera + aim target, keyed view by view
+    aim = link(bpy.data.objects.new("Aim", None))
+    cam = camera(40)
+    tr = cam.constraints.new("TRACK_TO")
+    tr.target = aim
+    tr.track_axis = "TRACK_NEGATIVE_Z"
+    tr.up_axis = "UP_Y"
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_object = aim
+    cam.data.dof.aperture_fstop = 3.2
+
+    def view(i, orbit, dist):
+        px, py, pz = POS[i]
+        a = math.radians(YAW[i] + orbit)
+        return (px + math.sin(a) * dist, py - math.cos(a) * dist, pz + 1.1), (px, py, pz + 0.15)
+
+    ck, ak = [], []
+    for i in range(len(WORDS)):
+        arrive = STARTS[i]
+        leave = STARTS[i + 1] - 12 if i + 1 < len(WORDS) else PULL[0]
+        c0, a0 = view(i, -9, 13.5)
+        c1, a1 = view(i, 7, 11.0)
+        ck += [(arrive, c0), (leave, c1)]
+        ak += [(arrive, a0), (leave, a1)]
+    ck.insert(0, (0, view(0, -20, 17)[0]))
+    ak.insert(0, (0, view(0, -20, 17)[1]))
+    fin_cam = (cx, cy - 46, cz + 9)
+    ck += [(PULL[1], fin_cam), (TOTAL, (cx, cy - 43, cz + 8.3))]
+    ak += [(PULL[1], (fin_pos[0], fin_pos[1], fin_pos[2] - 0.3)), (TOTAL, (fin_pos[0], fin_pos[1], fin_pos[2] - 0.3))]
+    anim(cam, "location", ck, "SINE", "EASE_IN_OUT")
+    anim(aim, "location", ak, "SINE", "EASE_IN_OUT")
+
+    # lights travel with the camera so every word is lit; reflection softboxes too
+    for name, loc, size, energy, col in (("Key", (3, 3, 1), 5, 900, (1, 0.96, 0.9)), ("Fill", (-4, -1, 0), 6, 300, (0.6, 0.7, 1.0))):
+        ld = bpy.data.lights.new(name, "AREA")
+        ld.size = size
+        ld.energy = energy
+        ld.color = col
+        lo = link(bpy.data.objects.new(name, ld))
+        lo.parent = cam
+        lo.location = loc
+        lo.rotation_euler = (0, 0, 0)
+    for z, st, col in ((8, 4.0, (1, 0.95, 0.88)), (-8, 1.2, (0.6, 0.7, 1.0))):
+        bpy.ops.mesh.primitive_plane_add(size=1)
+        pl = bpy.context.active_object
+        pl.parent = cam
+        pl.location = (0, z, 4)
+        pl.scale = (40, 8, 1)
+        pl.rotation_euler = (math.radians(90 if z > 0 else -90), 0, 0)
+        pl.data.materials.append(emission("soft", col, st))
+        pl.visible_camera = False
+    # warm glow behind each word (rim)
+    for i, p in enumerate(POS + [fin_pos]):
+        ld = bpy.data.lights.new(f"rim{i}", "POINT")
+        ld.energy = 1500 if i < len(POS) else 3500
+        ld.color = (1.0, 0.62, 0.32)
+        ld.shadow_soft_size = 1.5
+        a = math.radians((YAW + [0])[i])
+        lo = link(bpy.data.objects.new(f"rim{i}", ld))
+        lo.location = (p[0] - math.sin(a) * 3, p[1] + math.cos(a) * 3, p[2] + 2.5)
+
+
+{"title": build_title, "flower": build_flower, "journey": build_journey}[SHOT]()
 
 sc.render.image_settings.file_format = "PNG"
 sc.render.image_settings.color_mode = "RGBA" if SHOT == "title" else "RGB"
