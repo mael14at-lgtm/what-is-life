@@ -1,0 +1,59 @@
+name: blender-render
+on:
+  workflow_dispatch:
+    inputs:
+      samples: { description: "Cycles samples", default: "40" }
+      scale: { description: "Resolution %", default: "100" }
+      title_frames: { description: "Test mode: title frames (comma list). Empty = full render", default: "" }
+      flower_frames: { description: "Test mode: flower frames (comma list)", default: "" }
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [title, flower]
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - name: Decide
+        run: |
+          FR="${{ matrix.shot == 'title' && inputs.title_frames || inputs.flower_frames }}"
+          TEST="${{ inputs.title_frames }}${{ inputs.flower_frames }}"
+          if [ -n "$TEST" ] && { [ "${{ matrix.chunk }}" != "0" ] || [ -z "$FR" ]; }; then echo "RUN=0" >> $GITHUB_ENV; else echo "RUN=1" >> $GITHUB_ENV; fi
+          echo "FRAMES=$FR" >> $GITHUB_ENV
+      - uses: actions/checkout@v4
+        if: env.RUN == '1'
+      - name: Cache Blender
+        if: env.RUN == '1'
+        id: cache
+        uses: actions/cache@v4
+        with: { path: blender, key: blender-4.2.0 }
+      - name: Install Blender
+        if: env.RUN == '1' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz | tar xJ
+          mv blender-4.2.0-linux-x64 blender
+      - name: System libs and fonts
+        if: env.RUN == '1'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6 libice6 libegl1 > /dev/null
+          mkdir -p fonts
+          curl -sfL -o fonts/Syncopate-Bold.ttf https://github.com/google/fonts/raw/main/ofl/syncopate/Syncopate-Bold.ttf
+          curl -sfL -o fonts/DMSerifDisplay-Italic.ttf https://github.com/google/fonts/raw/main/ofl/dmserifdisplay/DMSerifDisplay-Italic.ttf
+          ls -la fonts
+      - name: Render
+        if: env.RUN == '1'
+        run: |
+          ./blender/blender -b -noaudio --python blender/scene.py -- \
+            --shot ${{ matrix.shot }} --chunk ${{ matrix.chunk }} --chunks 12 \
+            --samples ${{ inputs.samples }} --scale ${{ inputs.scale }} --frames "$FRAMES" --out out 2>&1 | grep -vE "^(Fra:|Sample|Rendered)" | tail -40
+          ls out/${{ matrix.shot }} | head
+      - uses: actions/upload-artifact@v4
+        if: env.RUN == '1'
+        with:
+          name: ${{ matrix.shot }}-${{ matrix.chunk }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7

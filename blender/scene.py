@@ -1,0 +1,391 @@
+# WHAT IS LIFE? — Blender scene builder (headless, Cycles CPU).
+# Usage: blender -b -noaudio --python blender/scene.py -- --shot title|flower
+#        [--chunk N --chunks 12] [--frames "10,40"] [--samples 40] [--scale 100] [--out out]
+# Shot "title": 3D metal typography WHAT / IS / LIFE ? on a transparent background
+#               (montage and glass effects are composited later in Remotion).
+# Shot "flower": procedural rose blooming, volumetric backlight, shallow depth of field.
+import bpy, math, sys, os, random
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+
+def arg(name, default):
+    return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else default
+
+
+SHOT = arg("--shot", "title")
+CHUNK = int(arg("--chunk", "0"))
+CHUNKS = int(arg("--chunks", "1"))
+FRAMES_ARG = arg("--frames", "")
+OUT = os.path.abspath(arg("--out", "out"))
+SAMPLES = int(arg("--samples", "40"))
+SCALE = int(arg("--scale", "100"))
+ROOT = os.path.dirname(os.path.abspath(__file__))
+FONTS = os.path.join(ROOT, "..", "fonts")
+TOTAL = {"title": 172, "flower": 190}[SHOT]
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sc = bpy.context.scene
+sc.render.engine = "CYCLES"
+sc.cycles.device = "CPU"
+sc.cycles.samples = SAMPLES
+sc.cycles.use_adaptive_sampling = True
+sc.cycles.use_denoising = True
+try:
+    sc.cycles.denoiser = "OPENIMAGEDENOISE"
+except Exception:
+    pass
+sc.cycles.max_bounces = 6
+sc.cycles.caustics_reflective = False
+sc.cycles.caustics_refractive = False
+sc.render.resolution_x = 1920
+sc.render.resolution_y = 1080
+sc.render.resolution_percentage = SCALE
+sc.render.fps = 30
+try:
+    sc.view_settings.view_transform = "AgX"
+except Exception:
+    sc.view_settings.view_transform = "Filmic"
+world = bpy.data.worlds.new("World")
+sc.world = world
+world.use_nodes = True
+world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
+
+
+# ---------- helpers ----------
+def link(ob):
+    sc.collection.objects.link(ob)
+    return ob
+
+
+def principled(name, **kw):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    p = m.node_tree.nodes["Principled BSDF"]
+    for k, v in kw.items():
+        p.inputs[k].default_value = v
+    return m, p
+
+
+def emission(name, color, strength):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    e = nt.nodes.new("ShaderNodeEmission")
+    e.inputs[0].default_value = (*color, 1)
+    e.inputs[1].default_value = strength
+    o = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(e.outputs[0], o.inputs[0])
+    return m
+
+
+def anim(target, prop, keys, interp="EXPO", ease="EASE_OUT"):
+    for f, v in keys:
+        setattr(target, prop, v)
+        target.keyframe_insert(prop, frame=f)
+    ad = target.id_data.animation_data
+    if ad and ad.action:
+        for fc in ad.action.fcurves:
+            if fc.data_path.endswith(prop):
+                for kp in fc.keyframe_points:
+                    kp.interpolation = interp
+                    kp.easing = ease
+
+
+def look_at(ob, target):
+    d = Vector(target) - ob.location
+    ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+def area(name, loc, size, energy, color=(1, 1, 1), target=(0, 0, 0), size_y=None):
+    ld = bpy.data.lights.new(name, "AREA")
+    ld.energy = energy
+    ld.color = color
+    if size_y:
+        ld.shape = "RECTANGLE"
+        ld.size = size
+        ld.size_y = size_y
+    else:
+        ld.size = size
+    ob = link(bpy.data.objects.new(name, ld))
+    ob.location = loc
+    look_at(ob, target)
+    return ob
+
+
+def camera(lens):
+    cd = bpy.data.cameras.new("Cam")
+    cd.lens = lens
+    cam = link(bpy.data.objects.new("Cam", cd))
+    sc.camera = cam
+    return cam
+
+
+# ---------- shot: title ----------
+def build_title():
+    sc.render.film_transparent = True
+    sc.render.use_motion_blur = True
+    sc.render.motion_blur_shutter = 0.5
+
+    def font(fname):
+        p = os.path.join(FONTS, fname)
+        return bpy.data.fonts.load(p) if os.path.exists(p) else None
+
+    f_sans = font("Syncopate-Bold.ttf")
+    f_serif = font("DMSerifDisplay-Italic.ttf")
+    m_silver, _ = principled("silver", **{"Base Color": (0.92, 0.92, 0.95, 1), "Metallic": 1.0, "Roughness": 0.22})
+    m_gold, _ = principled("gold", **{"Base Color": (1.0, 0.8, 0.52, 1), "Metallic": 1.0, "Roughness": 0.14})
+
+    def text(body, fnt, size, extrude, bevel, mat, spacing=1.0):
+        cu = bpy.data.curves.new(body, "FONT")
+        cu.body = body
+        if fnt:
+            cu.font = fnt
+        cu.size = size
+        cu.extrude = extrude
+        cu.bevel_depth = bevel
+        cu.bevel_resolution = 4
+        cu.space_character = spacing
+        cu.align_x = "CENTER"
+        cu.align_y = "CENTER"
+        ob = link(bpy.data.objects.new(body.strip() or "q", cu))
+        ob.data.materials.append(mat)
+        ob.rotation_euler = (math.radians(90), 0, 0)
+        return ob
+
+    what = text("WHAT", f_sans, 1.15, 0.12, 0.018, m_silver, 1.12)
+    is_ = text("IS", f_sans, 1.15, 0.12, 0.018, m_silver, 1.12)
+    life = text("LIFE", f_serif, 3.4, 0.35, 0.03, m_gold)
+    q = text("?", f_serif, 3.4, 0.35, 0.03, m_gold)
+    bpy.context.view_layer.update()
+    w_what, w_is, w_life, w_q = (o.dimensions.x for o in (what, is_, life, q))
+
+    gap = 0.75
+    l1 = w_what + gap + w_is
+    what_x = -l1 / 2 + w_what / 2
+    is_x = l1 / 2 - w_is / 2
+    gq = 0.35
+    l2 = w_life + gq + w_q
+    life_x = -l2 / 2 + w_life / 2
+    q_x = l2 / 2 - w_q / 2
+    up_z, low_z = 1.75, -0.6
+    R90 = math.radians(90)
+
+    # WHAT rises from below the frame, tilting up into place.
+    anim(what, "location", [(0, (0, 0, -7.5)), (12, (0, 0, -7.5)), (38, (0, 0, 0))])
+    anim(what, "rotation_euler", [(12, (R90 + math.radians(70), 0, 0)), (38, (R90, 0, 0))])
+    anim(what, "location", [(44, (0, 0, 0)), (60, (what_x, 0, 0)), (72, (what_x, 0, 0)), (90, (what_x, 0, up_z))])
+    # IS sweeps in from the right with a depth swing.
+    anim(is_, "location", [(0, (16, 3, 0)), (44, (16, 3, 0)), (60, (is_x, 0, 0)), (72, (is_x, 0, 0)), (90, (is_x, 0, up_z))])
+    anim(is_, "rotation_euler", [(44, (R90, 0, math.radians(-55))), (60, (R90, 0, 0))])
+    # LIFE arrives from the right, from closer to camera, and lands with weight.
+    anim(life, "location", [(0, (20, -4, low_z)), (72, (20, -4, low_z)), (90, (life_x, 0, low_z))])
+    anim(life, "rotation_euler", [(72, (R90, 0, math.radians(-60))), (90, (R90, 0, 0))])
+    anim(life, "scale", [(89, (1, 1, 1)), (91, (1.06, 1.06, 0.94)), (100, (1, 1, 1))], "BACK", "EASE_OUT")
+    # "?" drops in last, with a bounce.
+    anim(q, "location", [(0, (q_x, 0, 9)), (92, (q_x, 0, 9)), (106, (q_x, 0, low_z))], "BOUNCE", "EASE_OUT")
+
+    cam = camera(50)
+    cam.rotation_euler = (R90, 0, 0)
+    anim(cam, "location", [(0, (0, -17.5, 0.3)), (171, (0, -14.8, 0.1))], "SINE", "EASE_IN_OUT")
+    anim(cam, "rotation_euler", [(0, (R90, 0, math.radians(-1.2))), (171, (R90, 0, math.radians(1.2)))], "SINE", "EASE_IN_OUT")
+    # impact shake when LIFE lands
+    shake = link(bpy.data.objects.new("Shake", None))
+    cam.parent = shake
+    anim(shake, "location", [(88, (0, 0, 0)), (90, (0.09, 0, -0.05)), (92, (-0.06, 0, 0.04)), (95, (0.03, 0, -0.02)), (99, (0, 0, 0))], "SINE", "EASE_OUT")
+
+    # lights: key from above, warm/cool rims, a glint strip that sweeps across the letters
+    area("Key", (0, -9, 7), 6, 1400, (1, 0.97, 0.92))
+    area("RimL", (-10, 4, 2), 4, 900, (0.75, 0.85, 1.0))
+    area("RimR", (10, 4, 1), 4, 900, (1.0, 0.75, 0.5))
+    glint = area("Glint", (-12, -7, 0.5), 0.35, 2600, (1, 0.95, 0.85), (0, 0, 0.5), size_y=12)
+    anim(glint, "location", [(0, (-12, -7, 0.5)), (100, (-12, -7, 0.5)), (160, (12, -7, 0.5))], "SINE", "EASE_IN_OUT")
+    # softboxes seen only in reflections (give the metal its gradients)
+    for z, s, c in ((9, 4.0, (1, 0.96, 0.9)), (-9, 1.2, (0.6, 0.7, 1.0))):
+        bpy.ops.mesh.primitive_plane_add(size=1, location=(0, -9, z))
+        pl = bpy.context.active_object
+        pl.scale = (26, 6, 1)
+        look_at(pl, (0, 0, 0))
+        pl.rotation_euler.rotate_axis("X", math.radians(180))
+        pl.data.materials.append(emission("soft", c, s))
+        pl.visible_camera = False
+
+
+# ---------- shot: flower ----------
+def petal_mesh(name, L, W, nx=10, ny=14):
+    def coords(cup, curl):
+        pts = []
+        for j in range(ny + 1):
+            v = j / ny
+            half = W * (0.2 + 0.8 * math.sin(math.pi * v * 0.9)) * (1 - 0.12 * v)
+            for i in range(nx + 1):
+                u = -1 + 2 * i / nx
+                c = curl * v ** 2.5
+                pts.append((u * half, -cup * u * u * half + c * L * 0.6, L * v - c * L * 0.25))
+        return pts
+
+    faces = []
+    for j in range(ny):
+        for i in range(nx):
+            a = j * (nx + 1) + i
+            faces.append((a, a + 1, a + nx + 2, a + nx + 1))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(coords(1.15, 0.0), [], faces)
+    uv = me.uv_layers.new(name="UV")
+    for poly in me.polygons:
+        poly.use_smooth = True
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            uv.data[li].uv = ((vi % (nx + 1)) / nx, (vi // (nx + 1)) / ny)
+    ob = link(bpy.data.objects.new(name, me))
+    ob.shape_key_add(name="Basis")
+    k = ob.shape_key_add(name="open")
+    return ob, k, coords
+
+
+def build_flower():
+    random.seed(7)
+    # petal material: dark base to bright tip, subsurface for light through the petals, velvet sheen
+    m = bpy.data.materials.new("petal")
+    m.use_nodes = True
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    nt.links.new(uvn.outputs["UV"], sep.inputs[0])
+    nt.links.new(sep.outputs["Y"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
+    ramp.color_ramp.elements[0].color = (0.06, 0.0, 0.008, 1)
+    ramp.color_ramp.elements[1].position = 0.85
+    ramp.color_ramp.elements[1].color = (0.62, 0.02, 0.05, 1)
+    p.inputs["Subsurface Weight"].default_value = 0.35
+    p.inputs["Subsurface Radius"].default_value = (1.0, 0.15, 0.1)
+    p.inputs["Subsurface Scale"].default_value = 0.03
+    p.inputs["Roughness"].default_value = 0.42
+    p.inputs["Sheen Weight"].default_value = 0.45
+    m_green, _ = principled("green", **{"Base Color": (0.03, 0.12, 0.03, 1), "Roughness": 0.5})
+
+    def finish(ob, mat, thick=0.006):
+        ob.data.materials.append(mat)
+        s = ob.modifiers.new("solid", "SOLIDIFY")
+        s.thickness = thick
+        d = ob.modifiers.new("sub", "SUBSURF")
+        d.levels = 1
+        d.render_levels = 2
+
+    N = 34
+    GA = math.radians(137.507764)
+    for i in range(N):
+        t = i / (N - 1)
+        L = 0.28 + 0.42 * t
+        W = 0.16 + 0.22 * t
+        th = i * GA
+        r = 0.015 + 0.05 * t
+        ob, k, coords = petal_mesh(f"petal{i}", L, W)
+        for vi, co in enumerate(coords(0.45 if t > 0.3 else 0.9, 0.55 * t)):
+            k.data[vi].co = co
+        finish(ob, m)
+        ob.location = (-math.sin(th) * r, math.cos(th) * r, 0.02 * (1 - t))
+        c_tilt = math.radians(3 + 10 * t)
+        o_tilt = math.radians(10 + 75 * t ** 1.3)
+        fs = 12 + int((1 - t) * 60)
+        fe = fs + 105
+        anim(ob, "rotation_euler", [(fs, (-c_tilt, 0, th)), (fe, (-o_tilt, 0, th))], "SINE", "EASE_IN_OUT")
+        anim(k, "value", [(fs, 0.0), (fe, 1.0)], "SINE", "EASE_IN_OUT")
+
+    for i in range(5):  # sepals fold down as the bud opens
+        th = i * math.tau / 5 + 0.3
+        ob, k, coords = petal_mesh(f"sepal{i}", 0.38, 0.07, 6, 10)
+        for vi, co in enumerate(coords(0.3, 0.4)):
+            k.data[vi].co = co
+        finish(ob, m_green, 0.008)
+        ob.location = (-math.sin(th) * 0.06, math.cos(th) * 0.06, -0.03)
+        anim(ob, "rotation_euler", [(8, (math.radians(-12), 0, th)), (110, (math.radians(-118), 0, th))], "SINE", "EASE_IN_OUT")
+        anim(k, "value", [(8, 0.0), (110, 1.0)], "SINE", "EASE_IN_OUT")
+
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.035, depth=4, location=(0, 0, -2.03), vertices=24)
+    bpy.context.active_object.data.materials.append(m_green)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.075, location=(0, 0, -0.04))
+    bpy.context.active_object.data.materials.append(m_green)
+    bpy.ops.object.shade_smooth()
+
+    # floating bokeh specks far behind the flower
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03, segments=10, ring_count=6)
+    speck = bpy.context.active_object
+    warm = emission("warm", (1.0, 0.62, 0.32), 9)
+    cool = emission("cool", (0.55, 0.7, 1.0), 6)
+    speck.data.materials.append(warm)
+    speck.location = (0, 50, 0)
+    for i in range(70):
+        sp = link(bpy.data.objects.new(f"speck{i}", speck.data.copy() if i % 4 == 0 else speck.data))
+        if i % 4 == 0:
+            sp.data.materials[0] = cool
+        x, y, z = random.uniform(-4, 4), random.uniform(2.0, 9.0), random.uniform(-1.6, 3.0)
+        anim(sp, "location", [(0, (x, y, z)), (TOTAL, (x + random.uniform(-0.2, 0.2), y, z + random.uniform(0.2, 0.5)))], "LINEAR", "AUTO")
+
+    # volumetric haze for god rays from the backlight
+    bpy.ops.mesh.primitive_cube_add(size=14, location=(0, 0, 0.5))
+    vol = bpy.context.active_object
+    vm = bpy.data.materials.new("haze")
+    vm.use_nodes = True
+    vnt = vm.node_tree
+    vnt.nodes.remove(vnt.nodes["Principled BSDF"])
+    pv = vnt.nodes.new("ShaderNodeVolumePrincipled")
+    pv.inputs["Density"].default_value = 0.012
+    vnt.links.new(pv.outputs[0], vnt.nodes["Material Output"].inputs["Volume"])
+    vol.data.materials.append(vm)
+    sc.cycles.volume_step_rate = 4
+
+    target = link(bpy.data.objects.new("Target", None))
+    target.location = (0, 0, 0.25)
+    sl = bpy.data.lights.new("Back", "SPOT")
+    sl.energy = 1600
+    sl.color = (1.0, 0.72, 0.45)
+    sl.spot_size = math.radians(38)
+    sl.shadow_soft_size = 0.25
+    back = link(bpy.data.objects.new("Back", sl))
+    back.location = (0.3, 2.8, 1.9)
+    look_at(back, target.location)
+    area("Key", (-2.2, -2.0, 2.4), 1.5, 130, (0.85, 0.9, 1.0), target.location)
+    area("Rim", (2.5, 1.0, 0.8), 1.0, 90, (1.0, 0.5, 0.6), target.location)
+
+    cam = camera(85)
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_object = target
+    cam.data.dof.aperture_fstop = 2.2
+    tr = cam.constraints.new("TRACK_TO")
+    tr.target = target
+    tr.track_axis = "TRACK_NEGATIVE_Z"
+    tr.up_axis = "UP_Y"
+    keys = []
+    for f in range(0, TOTAL + 1, 10):
+        u = f / TOTAL
+        e = u * u * (3 - 2 * u)
+        d = 4.7 - 0.8 * e
+        az = math.radians(-102 + 14 * e)
+        el = math.radians(24 - 6 * e)
+        keys.append((f, (d * math.cos(el) * math.cos(az), d * math.cos(el) * math.sin(az), 0.25 + d * math.sin(el))))
+    anim(cam, "location", keys, "LINEAR", "AUTO")
+
+
+build_title() if SHOT == "title" else build_flower()
+
+sc.render.image_settings.file_format = "PNG"
+sc.render.image_settings.color_mode = "RGBA" if SHOT == "title" else "RGB"
+os.makedirs(os.path.join(OUT, SHOT), exist_ok=True)
+if FRAMES_ARG.strip():
+    for f in [int(x) for x in FRAMES_ARG.split(",") if x.strip()]:
+        sc.frame_set(f)
+        sc.render.filepath = os.path.join(OUT, SHOT, f"{f:04d}.png")
+        bpy.ops.render.render(write_still=True)
+else:
+    per = math.ceil(TOTAL / CHUNKS)
+    sc.frame_start = CHUNK * per
+    sc.frame_end = min(TOTAL - 1, CHUNK * per + per - 1)
+    sc.render.filepath = os.path.join(OUT, SHOT, "####")
+    if sc.frame_start <= sc.frame_end:
+        bpy.ops.render.render(animation=True)
+print("DONE", SHOT)
