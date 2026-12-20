@@ -29,12 +29,15 @@ jobs:
         if: env.RUN == '1'
         id: cache
         uses: actions/cache@v4
-        with: { path: blender, key: blender-4.2.0 }
+        with: { path: blender, key: blender-4.2.23 }
       - name: Install Blender
         if: env.RUN == '1' && steps.cache.outputs.cache-hit != 'true'
         run: |
-          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz | tar xJ
-          mv blender-4.2.0-linux-x64 blender
+          F=blender-4.2.23-linux-x64
+          for M in https://download.blender.org/release https://mirrors.ocf.berkeley.edu/blender/release https://ftp.nluug.nl/pub/graphics/blender/release; do
+            curl -fL --retry 3 -A "Mozilla/5.0" -o b.tar.xz "$M/Blender4.2/$F.tar.xz" && break
+          done
+          ls -la b.tar.xz && tar xJf b.tar.xz && mv $F blender && rm b.tar.xz
       - name: System libs and fonts
         if: env.RUN == '1'
         run: |
