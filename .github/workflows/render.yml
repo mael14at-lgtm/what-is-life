@@ -7,6 +7,9 @@ on:
       title_frames: { description: "Test mode: title frames (comma list). Empty = full render", default: "" }
       flower_frames: { description: "Test mode: flower frames (comma list)", default: "" }
 
+permissions:
+  contents: read
+
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -29,7 +32,7 @@ jobs:
         if: env.RUN == '1'
         id: cache
         uses: actions/cache@v4
-        with: { path: blender, key: blender-4.2.23 }
+        with: { path: bl, key: bl-4.2.23 }
       - name: Install Blender
         if: env.RUN == '1' && steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -37,7 +40,8 @@ jobs:
           for M in https://download.blender.org/release https://mirrors.ocf.berkeley.edu/blender/release https://ftp.nluug.nl/pub/graphics/blender/release; do
             curl -fL --retry 3 -A "Mozilla/5.0" -o b.tar.xz "$M/Blender4.2/$F.tar.xz" && break
           done
-          ls -la b.tar.xz && tar xJf b.tar.xz && mv $F blender && rm b.tar.xz
+          echo "bea0eb3146be13eae6225409a117b215184f41b7f79e799f97cb3abb8f6dc404  b.tar.xz" | sha256sum -c - || exit 1
+          tar xJf b.tar.xz && mv $F bl && rm b.tar.xz
       - name: System libs and fonts
         if: env.RUN == '1'
         run: |
@@ -49,7 +53,7 @@ jobs:
       - name: Render
         if: env.RUN == '1'
         run: |
-          ./blender/blender -b -noaudio --python blender/scene.py -- \
+          ./bl/blender -b -noaudio --python blender/scene.py -- \
             --shot ${{ matrix.shot }} --chunk ${{ matrix.chunk }} --chunks 12 \
             --samples ${{ inputs.samples }} --scale ${{ inputs.scale }} --frames "$FRAMES" --out out 2>&1 | grep -vE "^(Fra:|Sample|Rendered)" | tail -40
           ls out/${{ matrix.shot }} | head
