@@ -625,6 +625,7 @@ def build_nsr():
     word("RÉSEAU", P["reseau"], Y["reseau"], 252, 2.0, m_ash, "fly", fall=276, step=1)
     word("0", P["zero"], Y["zero"], 300, 12.0, m_gold, "slam")
     fx, fy, fz = P["final"]
+    word("RETARD", (fx, fy - 8, fz + 0.4), 0, 436, 2.2, m_ash, "fly", fall=470, step=1)
     word("NÉ POUR", (fx, fy, fz + 2.3), 0, 488, 1.1, m_silver, "fly", step=2)
     word("CONSTRUIRE", (fx, fy, fz), 0, 518, 2.6, m_gold, "rise", step=2, underline=True)
     word("COMMENCE AUJOURD'HUI", (fx, fy, fz - 2.6), 0, 560, 0.55, m_silver, "fly", fnt=fk, step=1)
