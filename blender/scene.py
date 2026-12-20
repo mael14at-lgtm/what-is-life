@@ -136,7 +136,7 @@ def build_title():
     f_sans = font("Syncopate-Bold.ttf")
     f_serif = font("DMSerifDisplay-Italic.ttf")
     m_silver, _ = principled("silver", **{"Base Color": (0.92, 0.92, 0.95, 1), "Metallic": 1.0, "Roughness": 0.22})
-    m_gold, _ = principled("gold", **{"Base Color": (1.0, 0.8, 0.52, 1), "Metallic": 1.0, "Roughness": 0.14})
+    m_gold, _ = principled("gold", **{"Base Color": (1.0, 0.78, 0.48, 1), "Metallic": 1.0, "Roughness": 0.24})
 
     def text(body, fnt, size, extrude, bevel, mat, spacing=1.0):
         cu = bpy.data.curves.new(body, "FONT")
@@ -203,8 +203,8 @@ def build_title():
     glint = area("Glint", (-12, -7, 0.5), 0.35, 2600, (1, 0.95, 0.85), (0, 0, 0.5), size_y=12)
     anim(glint, "location", [(0, (-12, -7, 0.5)), (100, (-12, -7, 0.5)), (160, (12, -7, 0.5))], "SINE", "EASE_IN_OUT")
     # softboxes seen only in reflections (give the metal its gradients)
-    for z, s, c in ((9, 4.0, (1, 0.96, 0.9)), (-9, 1.2, (0.6, 0.7, 1.0))):
-        bpy.ops.mesh.primitive_plane_add(size=1, location=(0, -9, z))
+    for z, s, c, y in ((9, 5.0, (1, 0.96, 0.9), -9), (-9, 2.0, (0.6, 0.7, 1.0), -9), (0, 1.6, (1, 0.85, 0.65), -30)):
+        bpy.ops.mesh.primitive_plane_add(size=1, location=(0, y, z))
         pl = bpy.context.active_object
         pl.scale = (26, 6, 1)
         look_at(pl, (0, 0, 0))
@@ -223,7 +223,8 @@ def petal_mesh(name, L, W, nx=10, ny=14):
             for i in range(nx + 1):
                 u = -1 + 2 * i / nx
                 c = curl * v ** 2.5
-                pts.append((u * half, -cup * u * u * half + c * L * 0.6, L * v - c * L * 0.25))
+                wave = 0.035 * L * math.sin(u * 7.0 + v * 5.0) * abs(u) * v
+                pts.append((u * half, -cup * u * u * half + c * L * 0.6 + wave, L * v - c * L * 0.25))
         return pts
 
     faces = []
@@ -260,12 +261,14 @@ def build_flower():
     nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
     ramp.color_ramp.elements[0].color = (0.06, 0.0, 0.008, 1)
     ramp.color_ramp.elements[1].position = 0.85
-    ramp.color_ramp.elements[1].color = (0.62, 0.02, 0.05, 1)
+    ramp.color_ramp.elements[1].color = (0.36, 0.004, 0.018, 1)
     p.inputs["Subsurface Weight"].default_value = 0.35
     p.inputs["Subsurface Radius"].default_value = (1.0, 0.15, 0.1)
     p.inputs["Subsurface Scale"].default_value = 0.03
     p.inputs["Roughness"].default_value = 0.42
-    p.inputs["Sheen Weight"].default_value = 0.45
+    p.inputs["Sheen Weight"].default_value = 0.2
+    p.inputs["Sheen Tint"].default_value = (1.0, 0.35, 0.35, 1)
+    p.inputs["Subsurface Weight"].default_value = 0.5
     m_green, _ = principled("green", **{"Base Color": (0.03, 0.12, 0.03, 1), "Roughness": 0.5})
 
     def finish(ob, mat, thick=0.006):
@@ -274,7 +277,7 @@ def build_flower():
         s.thickness = thick
         d = ob.modifiers.new("sub", "SUBSURF")
         d.levels = 1
-        d.render_levels = 2
+        d.render_levels = 1
 
     N = 34
     GA = math.radians(137.507764)
@@ -313,7 +316,7 @@ def build_flower():
     bpy.ops.object.shade_smooth()
 
     # floating bokeh specks far behind the flower
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03, segments=10, ring_count=6)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.06, segments=10, ring_count=6)
     speck = bpy.context.active_object
     warm = emission("warm", (1.0, 0.62, 0.32), 9)
     cool = emission("cool", (0.55, 0.7, 1.0), 6)
@@ -323,11 +326,12 @@ def build_flower():
         sp = link(bpy.data.objects.new(f"speck{i}", speck.data.copy() if i % 4 == 0 else speck.data))
         if i % 4 == 0:
             sp.data.materials[0] = cool
-        x, y, z = random.uniform(-4, 4), random.uniform(2.0, 9.0), random.uniform(-1.6, 3.0)
+        x, y, z = random.uniform(-5, 5), random.uniform(4.0, 12.0), random.uniform(-2.0, 3.5)
         anim(sp, "location", [(0, (x, y, z)), (TOTAL, (x + random.uniform(-0.2, 0.2), y, z + random.uniform(0.2, 0.5)))], "LINEAR", "AUTO")
 
     # volumetric haze for god rays from the backlight
-    bpy.ops.mesh.primitive_cube_add(size=14, location=(0, 0, 0.5))
+    if False:
+      bpy.ops.mesh.primitive_cube_add(size=14, location=(0, 0, 0.5))
     vol = bpy.context.active_object
     vm = bpy.data.materials.new("haze")
     vm.use_nodes = True
@@ -342,20 +346,20 @@ def build_flower():
     target = link(bpy.data.objects.new("Target", None))
     target.location = (0, 0, 0.25)
     sl = bpy.data.lights.new("Back", "SPOT")
-    sl.energy = 1600
+    sl.energy = 2600
     sl.color = (1.0, 0.72, 0.45)
     sl.spot_size = math.radians(38)
     sl.shadow_soft_size = 0.25
     back = link(bpy.data.objects.new("Back", sl))
     back.location = (0.3, 2.8, 1.9)
     look_at(back, target.location)
-    area("Key", (-2.2, -2.0, 2.4), 1.5, 130, (0.85, 0.9, 1.0), target.location)
+    area("Key", (-2.2, -2.0, 2.4), 2.0, 70, (0.85, 0.9, 1.0), target.location)
     area("Rim", (2.5, 1.0, 0.8), 1.0, 90, (1.0, 0.5, 0.6), target.location)
 
     cam = camera(85)
     cam.data.dof.use_dof = True
     cam.data.dof.focus_object = target
-    cam.data.dof.aperture_fstop = 2.2
+    cam.data.dof.aperture_fstop = 1.4
     tr = cam.constraints.new("TRACK_TO")
     tr.target = target
     tr.track_axis = "TRACK_NEGATIVE_Z"
@@ -364,7 +368,7 @@ def build_flower():
     for f in range(0, TOTAL + 1, 10):
         u = f / TOTAL
         e = u * u * (3 - 2 * u)
-        d = 4.7 - 0.8 * e
+        d = 5.0 - 0.55 * e
         az = math.radians(-102 + 14 * e)
         el = math.radians(24 - 6 * e)
         keys.append((f, (d * math.cos(el) * math.cos(az), d * math.cos(el) * math.sin(az), 0.25 + d * math.sin(el))))
